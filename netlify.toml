@@ -1,0 +1,9 @@
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+# Short links: /p/abc123 opens the game (the game then loads the puzzle)
+[[redirects]]
+  from = "/p/*"
+  to = "/index.html"
+  status = 200
