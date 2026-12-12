@@ -317,6 +317,15 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
 .loop-challenge em{font-style:normal;font-size:.8rem;opacity:.85}
 .loop-challenge.hidden{display:none}
 .loop-vs{margin:6px 0 0}
+.group-card{margin:18px auto 0;max-width:340px;padding:12px;border:2px solid var(--ink);border-radius:14px;background:#fff;text-align:left}
+.group-card input{width:100%;box-sizing:border-box;margin:4px 0}
+.group-card .btn{margin:4px 0}
+.group-list{list-style:none;padding:0;margin:8px 0 0}
+.group-actions{display:flex;justify-content:center;gap:18px;margin:6px 0}
+.group-row{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #eee}
+.group-row span{flex:1;font-weight:700}
+.group-row b{font-variant-numeric:tabular-nums}
+.group-row i{font-style:normal;font-size:.8rem;opacity:.7}
 .loop-done.hidden{display:none}
 </style>
 </head>
@@ -671,6 +680,23 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
           <button type="button" class="btn secondary wide" id="loop-copy2">Copy the result</button>
         </div>
         <button type="button" class="btn secondary" id="loop-random">Try a random puzzle</button>
+        <div class="group-card hidden" id="group-card">
+          <p class="page-title center" style="font-size:1.15rem;margin:0 0 4px">Friends board</p>
+          <div id="group-join">
+            <p class="muted small center">Make a group and share the code, or type a friend's code. Only names and today's times are stored.</p>
+            <label class="small">Your name<input id="group-name" maxlength="20" placeholder="e.g. Vuyo"></label>
+            <label class="small">Group code (to join)<input id="group-code" maxlength="12" placeholder="e.g. k7m2qa"></label>
+            <button type="button" class="btn secondary wide" id="group-create">Create a group</button>
+            <button type="button" class="btn secondary wide" id="group-join-btn">Join with code</button>
+          </div>
+          <div id="group-in" class="hidden">
+            <p class="small center">Code <strong id="group-code-show"></strong></p>
+            <div class="group-actions"><button type="button" class="link-btn" id="group-copy">Copy code</button><button type="button" class="link-btn" id="group-leave">Leave group</button></div>
+            <p class="muted small center" id="group-size-note"></p>
+            <ol class="group-list" id="group-list"></ol>
+          </div>
+          <p class="small center" id="group-msg"></p>
+        </div>
         <p><button class="link-btn" data-nav="home">Back to home</button></p>
       </div>
     </section>
@@ -1739,6 +1765,7 @@ window.HZ_SCENES={};
     $('#loop-done').classList.add('hidden');
     loopRender();
     loopShowChallenge();
+    groupRefresh();
   }
   function loopDaily(n) { loopLoad(n, 'daily', `loop3-${loopUTCDay()}-${n}`); }
   function loopRandom(n) { loopLoad(n, 'random', `rand3-${Math.random().toString(36).slice(2)}-${n}`); }
@@ -1872,6 +1899,75 @@ window.HZ_SCENES={};
     $('#loop-copy2').onclick = () => copy(msg);
     $('#loop-done').classList.remove('hidden');
     loopDraw();
+    groupPost(secs, h);
+  }
+  const GROUP_KEY = 'hz-group';
+  const getGroup = () => { try { return JSON.parse(localStorage.getItem(GROUP_KEY)) || null; } catch (e) { return null; } };
+  const setGroup = g => { if (g) localStorage.setItem(GROUP_KEY, JSON.stringify(g)); else localStorage.removeItem(GROUP_KEY); };
+  async function groupCall(body) {
+    const r = await fetch('/.netlify/functions/group', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  }
+  function groupErr(e) {
+    return { '404': 'That code was not found. Groups are deleted after 30 days with no activity.', '409': 'This group is full (50 people).', '400': 'Check your name and try again.' }[e.message] || 'Could not reach the group. Please try again.';
+  }
+  function groupMsg(t) { $('#group-msg').textContent = t || ''; }
+  function groupRender(board) {
+    const g = getGroup();
+    $('#group-card').classList.toggle('hidden', LOOP.mode !== 'daily');
+    if (LOOP.mode !== 'daily') return;
+    $('#group-join').classList.toggle('hidden', !!g);
+    $('#group-in').classList.toggle('hidden', !g);
+    if (!g) return;
+    $('#group-code-show').textContent = g.code;
+    $('#group-size-note').textContent = `${LOOP.n}×${LOOP.n} today · best time per person`;
+    const list = $('#group-list'); list.innerHTML = '';
+    const rows = board ? board.sizes[LOOP.n] : [];
+    if (!rows.length) {
+      const li = document.createElement('li'); li.className = 'small muted';
+      li.textContent = `No ${LOOP.n}×${LOOP.n} times yet today. Finish today's puzzle to post yours.`; list.appendChild(li); return;
+    }
+    rows.forEach(r => {
+      const li = document.createElement('li'); li.className = 'group-row';
+      const a = document.createElement('span'); a.textContent = r.name;
+      const b = document.createElement('b'); b.textContent = loopFmt(r.s);
+      const c = document.createElement('i'); c.textContent = r.k ? `${r.k} clue${r.k > 1 ? 's' : ''}` : 'no clues';
+      li.append(a, b, c); list.appendChild(li);
+    });
+  }
+  async function groupRefresh() {
+    const g = getGroup();
+    if (LOOP.mode !== 'daily' || !g) return groupRender(null);
+    try { const j = await groupCall({ action: 'board', code: g.code }); groupRender(j.board); }
+    catch (e) { if (e.message === '404') { setGroup(null); groupRender(null); } groupMsg(groupErr(e)); }
+  }
+  async function groupCreate() {
+    const name = $('#group-name').value.trim().slice(0, 20);
+    if (!name) return groupMsg('Type your name first.');
+    try {
+      const j = await groupCall({ action: 'create' });
+      setGroup({ code: j.code, name });
+      groupRender(j.board); groupMsg(`Group made. Share the code ${j.code} with friends.`);
+    } catch (e) { groupMsg(groupErr(e)); }
+  }
+  async function groupJoin() {
+    const name = $('#group-name').value.trim().slice(0, 20), code = $('#group-code').value.trim();
+    if (!name) return groupMsg('Type your name first.');
+    if (!code) return groupMsg('Type the group code.');
+    try {
+      const j = await groupCall({ action: 'board', code });
+      setGroup({ code: j.board.code, name });
+      groupRender(j.board); groupMsg('You joined the group.');
+    } catch (e) { groupMsg(groupErr(e)); }
+  }
+  async function groupPost(secs, hints) {
+    const g = getGroup();
+    if (!g || LOOP.mode !== 'daily') return;
+    try {
+      const j = await groupCall({ action: 'post', code: g.code, name: g.name, n: LOOP.n, s: secs, k: hints, d: loopUTCDay() });
+      groupRender(j.board); groupMsg('Your time is on the board.');
+    } catch (e) { groupMsg(groupErr(e)); }
   }
   function bindLoop() {
     const board = $('#loop-board');
@@ -1885,6 +1981,10 @@ window.HZ_SCENES={};
     $('#loop-hint-btn').onclick = loopHint;
     $('#loop-reset').onclick = () => loopLoad(LOOP.n, LOOP.mode, LOOP.seed);
     $('#loop-random').onclick = () => loopRandom(LOOP.n);
+    $('#group-create').onclick = groupCreate;
+    $('#group-join-btn').onclick = groupJoin;
+    $('#group-copy').onclick = () => { const g = getGroup(); if (g) { copy(g.code); toast('Code copied.', 2500); } };
+    $('#group-leave').onclick = () => { setGroup(null); groupMsg(''); groupRender(null); };
   }
   function openLoop() {
     show('loop');
