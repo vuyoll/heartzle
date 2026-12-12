@@ -13,3 +13,9 @@
   from = "/loop"
   to = "/index.html"
   status = 200
+
+# Short reply links: /r/abc123 opens the reply
+[[redirects]]
+  from = "/r/*"
+  to = "/index.html"
+  status = 200

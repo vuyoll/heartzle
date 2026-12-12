@@ -1590,15 +1590,42 @@ window.HZ_SCENES={};
   });
 
   /* ---------- reactions ---------- */
+  const shortCache = new Map();
+  async function shortLink(kind, packed) {
+    if (shortCache.has(packed)) return shortCache.get(packed);
+    try {
+      const r = await fetch('/.netlify/functions/save', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: packed }) });
+      if (r.ok) { const j = await r.json(); const url = SITE_URL + kind + '/' + j.id; shortCache.set(packed, url); return url; }
+    } catch (e) { /* keep the long link */ }
+    return baseUrl() + '#r=' + packed;
+  }
+  async function openShortReaction(id) {
+    try {
+      const r = await fetch('/.netlify/functions/load?id=' + encodeURIComponent(id));
+      if (!r.ok) throw new Error('not found');
+      const j = await r.json();
+      return openReaction(j.data);
+    } catch (e) { show('error'); }
+  }
   function openReact(outer, sec) {
     const grid = $('#react-chips'); grid.innerHTML = '';
     let pick = FEELINGS[0].k;
-    const update = async () => {
-      const note = $('#react-note').value.trim();
-      const link = baseUrl() + '#r=' + await pack({ n: outer.t, f: outer.f, k: pick, note, sec });
+    let latest = '', shortT = null;
+    const apply = link => {
       $('#react-send').href = 'https://wa.me/?text=' + encodeURIComponent(`${outer.f}, I opened your puzzle. Tap to see what I thought:\n${link}`);
       $('#react-copy').onclick = () => { copy(link); track('reaction-sent', { feeling: pick }); };
       $('#react-send').onclick = () => track('reaction-sent', { feeling: pick });
+    };
+    const update = async () => {
+      const note = $('#react-note').value.trim();
+      const packed = await pack({ n: outer.t, f: outer.f, k: pick, note, sec });
+      latest = packed;
+      apply(baseUrl() + '#r=' + packed);
+      clearTimeout(shortT);
+      shortT = setTimeout(async () => {
+        const short = await shortLink('r', packed);
+        if (packed === latest) apply(short);
+      }, 600);
     };
     FEELINGS.forEach(fe => {
       const c = document.createElement('button');
@@ -1767,6 +1794,8 @@ window.HZ_SCENES={};
   function route() {
     const h = location.hash;
     if (/^\/loop\/?$/.test(location.pathname)) return openLoop();
+    const sr = /^\/r\/([a-z0-9]{6,12})\/?$/i.exec(location.pathname);
+    if (sr) return openShortReaction(sr[1]);
     const sp = /^\/p\/([a-z0-9]{6,12})\/?$/i.exec(location.pathname);
     if (sp) return openShortLink(sp[1]);
     if (h.startsWith('#p=')) return openPuzzleLink(h.slice(3));
