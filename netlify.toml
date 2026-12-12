@@ -7,3 +7,9 @@
   from = "/p/*"
   to = "/index.html"
   status = 200
+
+# Daily Loop puzzle: /loop opens the game
+[[redirects]]
+  from = "/loop"
+  to = "/index.html"
+  status = 200
