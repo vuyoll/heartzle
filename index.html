@@ -293,13 +293,19 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
 .loop-wrap .seg{margin:10px auto}
 .loop-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px auto;width:min(92vw,380px)}
 .loop-timer{font-weight:900;font-size:1.4rem;font-variant-numeric:tabular-nums}
+.loop-status{font-weight:800;font-size:.9rem;color:var(--ink)}
 .loop-board{position:relative;width:min(92vw,380px);height:min(92vw,380px);margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.loop-grid{display:grid;width:100%;height:100%;gap:0;box-sizing:border-box;background:#fff;border:3px solid var(--ink);border-radius:14px;box-shadow:5px 5px 0 var(--ink);overflow:hidden}
-.lc{display:flex;align-items:center;justify-content:center;background:#fffdf7;border:1px solid #d8cbb5;box-sizing:border-box;font-size:.62rem;font-weight:800;color:var(--ink);text-transform:uppercase;letter-spacing:.04em;cursor:pointer}
-.lc.on{background:#ffe27a}
-.lc.start{background:#b7f0c9}
-.lc.end{background:#ffb3b3}
-.loop-svg{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);pointer-events:none}
+.loop-grid{display:grid;width:100%;height:100%;gap:0;box-sizing:border-box;background:#fff8ea;border:3px solid var(--ink);border-radius:18px;box-shadow:6px 6px 0 var(--ink);overflow:hidden}
+.lc{position:relative;box-sizing:border-box;background:transparent;box-shadow:inset -1px -1px 0 #ead9bf;cursor:pointer}
+.lc.wall{background:var(--ink);box-shadow:none;cursor:default}
+.lc.on{background:rgba(255,90,95,.16)}
+.lc.hint{animation:hintPulse 1s infinite alternate}
+@keyframes hintPulse{from{background:#ffe9a8}to{background:#ffc93c}}
+.lc .num{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(68%,32px);aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--ink);color:#fff8ea;border:2px solid #fff8ea;font-weight:900;font-size:.85rem;box-sizing:border-box;pointer-events:none;z-index:2}
+.lc.stop.done .num{background:#ffc93c;color:var(--ink)}
+.loop-svg{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);pointer-events:none;z-index:1;overflow:visible}
+.loop-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px auto}
+.loop-msg{min-height:2.6em;margin:6px auto 0;max-width:340px}
 .loop-done{margin:16px auto;max-width:360px}
 .loop-done.hidden{display:none}
 </style>
@@ -636,10 +642,15 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
         </div>
         <div class="loop-top">
           <span class="loop-timer" id="loop-timer">0:00</span>
-          <span><button type="button" class="btn tiny secondary" id="loop-undo">Undo</button> <button type="button" class="btn tiny secondary" id="loop-reset">Reset</button></span>
+          <span class="loop-status" id="loop-status"></span>
         </div>
         <div class="loop-board" id="loop-board"><div class="loop-grid" id="loop-grid"></div><svg class="loop-svg" id="loop-svg" viewBox="0 0 6 6" preserveAspectRatio="none"></svg></div>
-        <p class="muted small" id="loop-hint"></p>
+        <p class="muted small loop-msg" id="loop-msg"></p>
+        <div class="loop-actions">
+          <button type="button" class="btn tiny secondary" id="loop-undo">Undo</button>
+          <button type="button" class="btn tiny secondary" id="loop-hint-btn">Clue</button>
+          <button type="button" class="btn tiny secondary" id="loop-reset">Reset</button>
+        </div>
         <div class="loop-done hidden" id="loop-done">
           <p class="page-title center" id="loop-result" style="font-size:1.3rem"></p>
           <a class="btn whatsapp big wide" id="loop-wa" target="_blank" rel="noopener">Challenge a friend on WhatsApp</a>
@@ -1657,48 +1668,61 @@ window.HZ_SCENES={};
     { m: 'This is how it feels to get one. Now think of one person who would love one from you. Who came to mind first? Make it for them.', g: 3, s: 'porch' },
     'demo'));
 
-  /* ---------- Loop: a daily path puzzle ----------
-     Draw one path that starts on the green square, passes through every square once,
-     and finishes on the pink square. Today's puzzle is the same for everyone (UTC date). */
-  const LOOP = { n: 6, mode: 'daily', seed: '', path: [], start: 0, end: 0, sol: [], t0: 0, timer: null, done: false, drag: false };
+  /* ---------- Loop: a daily closed-loop puzzle ----------
+     Draw one closed loop. Start on stop 1, pass the numbered stops in order,
+     and come back to stop 1 to close it. Dark squares are walls.
+     Every puzzle has exactly one solution. Today's puzzle is the same for everyone (UTC date). */
+  const LOOP = { n: 6, mode: 'daily', seed: '', sol: [], stopNum: new Map(), wall: new Set(), K: 0, start: 0, path: [], done: false, t0: 0, timer: null, drag: false, hints: 0, hintCell: null };
   const loopAdj = (n, i) => { const r = Math.floor(i / n), c = i % n, o = []; if (r > 0) o.push(i - n); if (r < n - 1) o.push(i + n); if (c > 0) o.push(i - 1); if (c < n - 1) o.push(i + 1); return o; };
   function loopRand(seedStr) {
     let h = 2166136261; for (const ch of seedStr) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
     let a = h >>> 0;
     return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
-  function loopSnake(n) { const p = []; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) p.push(r * n + (r % 2 ? n - 1 - k : k)); return p; }
-  function loopMake(n, rnd) {
-    const N = n * n;
-    for (let attempt = 0; attempt < 300; attempt++) {
-      const path = [Math.floor(rnd() * N)], seen = new Uint8Array(N); seen[path[0]] = 1; let steps = 0;
-      const free = x => loopAdj(n, x).filter(y => !seen[y]).length;
-      const dfs = () => {
-        if (path.length === N) return true;
-        if (++steps > 20000) return false;
-        const opts = loopAdj(n, path[path.length - 1]).filter(x => !seen[x]);
+  // A loop is valid for a puzzle only if no two non-consecutive loop squares touch (so the solution is unique).
+  function loopInduced(n, cyc) { const set = new Set(cyc); return cyc.every(c => loopAdj(n, c).filter(x => set.has(x)).length === 2); }
+  function loopCycle(n, rnd) {
+    const N = n * n, Lmin = Math.max(8, 2 * Math.round(N * 0.5 / 2)), Lmax = 2 * Math.round(N * 0.75 / 2);
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const start = Math.floor(rnd() * N), path = [start], seen = new Uint8Array(N); seen[start] = 1; let steps = 0;
+      const go = () => {
+        const last = path[path.length - 1];
+        if (path.length >= Lmin && loopAdj(n, last).includes(start) && loopInduced(n, path)) return true;
+        if (path.length >= Lmax || ++steps > 6000) return false;
+        const opts = loopAdj(n, last).filter(x => !seen[x]);
         for (let i = opts.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [opts[i], opts[j]] = [opts[j], opts[i]]; }
-        opts.sort((a, b) => free(a) - free(b));
-        for (const x of opts) { seen[x] = 1; path.push(x); if (dfs()) return true; path.pop(); seen[x] = 0; }
+        for (const x of opts) { seen[x] = 1; path.push(x); if (go()) return true; path.pop(); seen[x] = 0; }
         return false;
       };
-      if (dfs()) return path;
+      if (go()) return path;
     }
-    return loopSnake(n);
+    const ring = []; // safe fallback: the outer ring
+    for (let c = 0; c < n; c++) ring.push(c);
+    for (let r = 1; r < n; r++) ring.push(r * n + n - 1);
+    for (let c = n - 2; c >= 0; c--) ring.push((n - 1) * n + c);
+    for (let r = n - 2; r >= 1; r--) ring.push(r * n);
+    return ring;
   }
   const loopUTCDay = () => new Date().toISOString().slice(0, 10);
   const loopDayLabel = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const loopFmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   function loopLoad(n, mode, seedStr) {
-    const sol = loopMake(n, loopRand(seedStr));
+    const rnd = loopRand(seedStr);
+    const sol = loopCycle(n, rnd), L = sol.length, K = n - 1;
+    const idx = [0];
+    for (let k = 1; k < K; k++) { const lo = Math.floor(k * L / K), hi = Math.max(lo, Math.floor((k + 1) * L / K) - 1); idx.push(lo + Math.floor(rnd() * (hi - lo + 1))); }
+    const stopNum = new Map(); idx.forEach((ci, k) => stopNum.set(sol[ci], k + 1));
+    const onLoop = new Set(sol), wall = new Set();
+    for (let i = 0; i < n * n; i++) if (!onLoop.has(i)) wall.add(i);
     clearInterval(LOOP.timer);
-    Object.assign(LOOP, { n, mode, seed: seedStr, sol, start: sol[0], end: sol[sol.length - 1], path: [], done: false, t0: 0, timer: null, drag: false });
+    Object.assign(LOOP, { n, mode, seed: seedStr, sol, K, stopNum, wall, start: sol[0], path: [], done: false, t0: 0, timer: null, drag: false, hints: 0, hintCell: null });
     $('#loop-timer').textContent = '0:00';
     $('#loop-done').classList.add('hidden');
     loopRender();
   }
-  function loopDaily(n) { loopLoad(n, 'daily', `loop-${loopUTCDay()}-${n}`); }
-  function loopRandom(n) { loopLoad(n, 'random', `rand-${Math.random().toString(36).slice(2)}-${n}`); }
+  function loopDaily(n) { loopLoad(n, 'daily', `loop2-${loopUTCDay()}-${n}`); }
+  function loopRandom(n) { loopLoad(n, 'random', `rand2-${Math.random().toString(36).slice(2)}-${n}`); }
+  function loopNext() { return 1 + LOOP.path.filter(c => LOOP.stopNum.has(c)).length; }
   function loopRender() {
     const { n } = LOOP;
     const grid = $('#loop-grid');
@@ -1706,8 +1730,8 @@ window.HZ_SCENES={};
     grid.innerHTML = '';
     for (let i = 0; i < n * n; i++) {
       const c = document.createElement('div'); c.className = 'lc'; c.dataset.i = i;
-      if (i === LOOP.start) { c.classList.add('start'); c.textContent = 'start'; }
-      if (i === LOOP.end) { c.classList.add('end'); c.textContent = 'finish'; }
+      if (LOOP.wall.has(i)) c.classList.add('wall');
+      else if (LOOP.stopNum.has(i)) { c.classList.add('stop'); const b = document.createElement('span'); b.className = 'num'; b.textContent = LOOP.stopNum.get(i); c.appendChild(b); }
       grid.appendChild(c);
     }
     $$('#loop-seg button').forEach(b => b.classList.toggle('on', +b.dataset.n === n));
@@ -1716,45 +1740,72 @@ window.HZ_SCENES={};
     loopDraw();
   }
   function loopDraw() {
-    const { n, path } = LOOP;
+    const { n, path, done, stopNum, start, K } = LOOP;
     const on = new Set(path);
-    $$('#loop-grid .lc').forEach(c => c.classList.toggle('on', on.has(+c.dataset.i)));
+    $$('#loop-grid .lc').forEach(c => {
+      const i = +c.dataset.i;
+      c.classList.toggle('on', on.has(i) && !LOOP.wall.has(i));
+      c.classList.toggle('hint', i === LOOP.hintCell);
+      c.classList.toggle('stop', stopNum.has(i));
+      c.classList.toggle('done', stopNum.has(i) && on.has(i));
+    });
+    const pts = path.map(i => `${(i % n) + 0.5},${Math.floor(i / n) + 0.5}`);
+    if (done && path.length) pts.push(`${(start % n) + 0.5},${Math.floor(start / n) + 0.5}`);
     const svg = $('#loop-svg');
     svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
-    svg.innerHTML = path.length > 1
-      ? `<polyline points="${path.map(i => `${(i % n) + 0.5},${Math.floor(i / n) + 0.5}`).join(' ')}" fill="none" stroke="#ff5a5f" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>`
+    svg.innerHTML = pts.length > 1
+      ? `<polyline points="${pts.join(' ')}" fill="none" stroke="#3b1d36" stroke-width="0.46" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${pts.join(' ')}" fill="none" stroke="#ff5a5f" stroke-width="0.26" stroke-linecap="round" stroke-linejoin="round"/>`
       : '';
-    $('#loop-undo').disabled = !path.length || LOOP.done;
-    $('#loop-hint').textContent = path.length
-      ? `${path.length} of ${n * n} squares`
-      : 'Start on the green square. Pass through every square once and finish on the pink one.';
+    $('#loop-undo').disabled = !path.length || done;
+    $('#loop-hint-btn').disabled = done;
+    $('#loop-status').textContent = LOOP.hints ? `${LOOP.hints} clue${LOOP.hints > 1 ? 's' : ''}` : '';
+    if (done) { $('#loop-msg').textContent = ''; return; }
+    if (!path.length) { $('#loop-msg').textContent = 'Start on stop 1 and follow the numbers around the loop.'; return; }
+    const nx = loopNext();
+    $('#loop-msg').textContent = nx <= K
+      ? `Next: stop ${nx}. ${K - nx + 1} to go.`
+      : 'All stops found. Return to stop 1 to close the loop.';
   }
   function loopTick() { $('#loop-timer').textContent = loopFmt(Math.floor((Date.now() - LOOP.t0) / 1000)); }
   function loopTouch(i) {
-    if (LOOP.done || i == null) return;
-    const { n, path } = LOOP, N = n * n;
+    if (LOOP.done || i == null || LOOP.wall.has(i)) return;
+    LOOP.hintCell = null;
+    const { n, path, start, K } = LOOP;
+    if (path.length >= 4 && i === start && loopNext() > K && loopAdj(n, path[path.length - 1]).includes(start)) return loopWin();
     const k = path.indexOf(i);
-    if (k !== -1) { if (k < path.length - 1) { path.length = k + 1; loopDraw(); } return; }
+    if (k !== -1) { if (k < path.length - 1 && i !== start) { path.length = k + 1; } loopDraw(); return; }
     if (!path.length) {
-      if (i !== LOOP.start) return;
+      if (i !== start) return;
       LOOP.t0 = Date.now(); clearInterval(LOOP.timer); LOOP.timer = setInterval(loopTick, 250);
     } else {
       if (!loopAdj(n, path[path.length - 1]).includes(i)) return;
-      if (i === LOOP.end && path.length !== N - 1) return;
+      if (LOOP.stopNum.has(i) && LOOP.stopNum.get(i) !== loopNext()) return;
     }
     path.push(i); loopDraw();
-    if (path.length === N && i === LOOP.end) loopWin();
+  }
+  function loopHint() {
+    if (LOOP.done) return;
+    LOOP.hints++;
+    const { path, sol } = LOOP;
+    let m = 0; while (m < path.length && m < sol.length && path[m] === sol[m]) m++;
+    const backed = path.length > m;
+    if (backed) path.length = m;
+    LOOP.hintCell = sol[m % sol.length];
+    loopDraw();
+    if (backed) $('#loop-msg').textContent = 'Backed up to your last correct square. Follow the glowing one.';
+    else $('#loop-msg').textContent = 'The glowing square is the next one on the loop.';
   }
   function loopCellAt(x, y) { const el = document.elementFromPoint(x, y); const c = el && el.closest ? el.closest('.lc') : null; return c ? +c.dataset.i : null; }
   function loopWin() {
     LOOP.done = true; clearInterval(LOOP.timer); LOOP.timer = null;
     const t = loopFmt(Math.max(1, Math.round((Date.now() - LOOP.t0) / 1000)));
-    const size = `${LOOP.n}×${LOOP.n}`;
+    const size = `${LOOP.n}×${LOOP.n}`, h = LOOP.hints;
+    const hintTxt = h ? ` · ${h} clue${h > 1 ? 's' : ''}` : ' · no clues';
     $('#loop-timer').textContent = t;
     const msg = LOOP.mode === 'daily'
-      ? `Loop ${size} · Daily ${loopDayLabel()} · ${t}. Can you beat my time? ${SITE_URL}loop`
-      : `Loop ${size} · ${t}. Can you beat my time? ${SITE_URL}loop`;
-    $('#loop-result').textContent = `Solved in ${t} on ${size}`;
+      ? `Loop ${size} · Daily ${loopDayLabel()} · ${t}${hintTxt}. Can you beat my time? ${SITE_URL}loop`
+      : `Loop ${size} · ${t}${hintTxt}. Can you beat my time? ${SITE_URL}loop`;
+    $('#loop-result').textContent = `Loop closed in ${t}`;
     $('#loop-wa').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
     $('#loop-copy2').onclick = () => copy(msg);
     $('#loop-done').classList.remove('hidden');
@@ -1768,7 +1819,8 @@ window.HZ_SCENES={};
     window.addEventListener('pointerup', stop);
     window.addEventListener('pointercancel', stop);
     $$('#loop-seg button').forEach(b => b.onclick = () => loopDaily(+b.dataset.n));
-    $('#loop-undo').onclick = () => { if (LOOP.done || !LOOP.path.length) return; LOOP.path.pop(); loopDraw(); };
+    $('#loop-undo').onclick = () => { if (LOOP.done || !LOOP.path.length) return; LOOP.path.pop(); LOOP.hintCell = null; loopDraw(); };
+    $('#loop-hint-btn').onclick = loopHint;
     $('#loop-reset').onclick = () => loopLoad(LOOP.n, LOOP.mode, LOOP.seed);
     $('#loop-random').onclick = () => loopRandom(LOOP.n);
   }
