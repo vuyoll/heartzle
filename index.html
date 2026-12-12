@@ -311,6 +311,12 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
 .loop-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px auto}
 .loop-msg{min-height:2.6em;margin:6px auto 0;max-width:340px}
 .loop-done{margin:16px auto;max-width:360px}
+.loop-challenge{margin:10px auto 0;max-width:340px;padding:10px 12px;border:2px solid var(--ink);border-radius:14px;background:#ffe9a8;display:flex;flex-direction:column;gap:2px}
+.loop-challenge strong{font-size:.95rem}
+.loop-challenge span{font-size:1.15rem;font-weight:800}
+.loop-challenge em{font-style:normal;font-size:.8rem;opacity:.85}
+.loop-challenge.hidden{display:none}
+.loop-vs{margin:6px 0 0}
 .loop-done.hidden{display:none}
 </style>
 </head>
@@ -646,6 +652,7 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
           <button type="button" data-n="8">8×8</button>
           <button type="button" data-n="9">9×9</button>
         </div>
+        <div class="loop-challenge hidden" id="loop-challenge"></div>
         <div class="loop-top">
           <span class="loop-timer" id="loop-timer">0:00</span>
           <span class="loop-status" id="loop-status"></span>
@@ -659,6 +666,7 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
         </div>
         <div class="loop-done hidden" id="loop-done">
           <p class="page-title center" id="loop-result" style="font-size:1.3rem"></p>
+          <p class="muted small loop-vs hidden" id="loop-vs"></p>
           <a class="btn whatsapp big wide" id="loop-wa" target="_blank" rel="noopener">Challenge a friend on WhatsApp</a>
           <button type="button" class="btn secondary wide" id="loop-copy2">Copy the result</button>
         </div>
@@ -1677,7 +1685,7 @@ window.HZ_SCENES={};
   /* ---------- Loop: a daily path puzzle ----------
      Start on the green square, pass through every square exactly once,
      and finish on the pink square. Today's puzzle is the same for everyone (UTC date). */
-  const LOOP = { n: 6, mode: 'daily', seed: '', sol: [], start: 0, end: 0, path: [], done: false, t0: 0, timer: null, drag: false, hints: 0, hintCell: null };
+  const LOOP = { n: 6, mode: 'daily', seed: '', sol: [], start: 0, end: 0, path: [], done: false, t0: 0, timer: null, drag: false, hints: 0, hintCell: null, challenge: null };
   const loopAdj = (n, i) => { const r = Math.floor(i / n), c = i % n, o = []; if (r > 0) o.push(i - n); if (r < n - 1) o.push(i + n); if (c > 0) o.push(i - 1); if (c < n - 1) o.push(i + 1); return o; };
   function loopRand(seedStr) {
     let h = 2166136261; for (const ch of seedStr) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
@@ -1730,9 +1738,33 @@ window.HZ_SCENES={};
     $('#loop-timer').textContent = '0:00';
     $('#loop-done').classList.add('hidden');
     loopRender();
+    loopShowChallenge();
   }
   function loopDaily(n) { loopLoad(n, 'daily', `loop3-${loopUTCDay()}-${n}`); }
   function loopRandom(n) { loopLoad(n, 'random', `rand3-${Math.random().toString(36).slice(2)}-${n}`); }
+  const loopDayOf = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const loopSecs = s => { const [m, x] = s.split(':').map(Number); return m * 60 + x; };
+  function loopParseChallenge() {
+    const q = new URLSearchParams(location.search);
+    const n = +q.get('c'), t = +q.get('t'), k = +q.get('k');
+    if (![5, 6, 7, 8, 9].includes(n) || !(t > 0) || t > 86400 || !(k >= 0) || k > 999) return null;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(q.get('d') || '') ? q.get('d') : '';
+    return { n, t, k, d };
+  }
+  function loopChallengeActive() {
+    const ch = LOOP.challenge;
+    return !!ch && LOOP.mode === 'daily' && ch.n === LOOP.n;
+  }
+  function loopOldDay() { const ch = LOOP.challenge; return !!(ch && ch.d && ch.d !== loopUTCDay()); }
+  function loopShowChallenge() {
+    const el = $('#loop-challenge');
+    if (!loopChallengeActive()) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    const ch = LOOP.challenge;
+    const clues = ch.k ? `${ch.k} clue${ch.k > 1 ? 's' : ''}` : 'no clues';
+    const note = loopOldDay() ? `<em>From ${loopDayOf(ch.d)}. That was a different puzzle, so this one is just for fun.</em>` : '';
+    el.innerHTML = `<strong>Beat this challenge</strong><span>${ch.n}×${ch.n} · ${loopFmt(ch.t)} · ${clues}</span>${note}`;
+    el.classList.remove('hidden');
+  }
   function loopRender() {
     const { n } = LOOP;
     const grid = $('#loop-grid');
@@ -1817,10 +1849,25 @@ window.HZ_SCENES={};
     const size = `${LOOP.n}×${LOOP.n}`, h = LOOP.hints;
     const hintTxt = h ? ` · ${h} clue${h > 1 ? 's' : ''}` : ' · no clues';
     $('#loop-timer').textContent = t;
+    const secs = Math.max(1, Math.round((Date.now() - LOOP.t0) / 1000));
+    const link = LOOP.mode === 'daily' ? `${SITE_URL}loop?c=${LOOP.n}&t=${secs}&k=${h}&d=${loopUTCDay()}` : `${SITE_URL}loop`;
     const msg = LOOP.mode === 'daily'
-      ? `Loop ${size} · Daily ${loopDayLabel()} · ${t}${hintTxt}. Can you beat my time? ${SITE_URL}loop`
-      : `Loop ${size} · ${t}${hintTxt}. Can you beat my time? ${SITE_URL}loop`;
+      ? `Loop ${size} · Daily ${loopDayLabel()} · ${t}${hintTxt}. Can you beat my time? ${link}`
+      : `Loop ${size} · ${t}${hintTxt}. Can you beat my time? ${link}`;
     $('#loop-result').textContent = `Solved in ${t}`;
+    const vs = $('#loop-vs'); vs.classList.add('hidden'); vs.textContent = '';
+    if (loopChallengeActive()) {
+      const ch = LOOP.challenge, diff = secs - ch.t, clues = h ? `${h} clue${h > 1 ? 's' : ''}` : 'no clues';
+      let head;
+      if (diff < 0) head = `You beat them by ${-diff}s!`;
+      else if (diff > 0) head = `${diff}s behind them`;
+      else if (h < ch.k) head = 'Same time, fewer clues. You win!';
+      else if (h > ch.k) head = 'Same time, but they used fewer clues';
+      else head = 'Dead heat!';
+      $('#loop-result').textContent = head;
+      vs.textContent = `You: ${t} · ${clues}   |   Them: ${loopFmt(ch.t)} · ${ch.k ? ch.k + ' clue' + (ch.k > 1 ? 's' : '') : 'no clues'}` + (loopOldDay() ? ' (a different day\'s puzzle)' : '');
+      vs.classList.remove('hidden');
+    }
     $('#loop-wa').href = 'https://wa.me/?text=' + encodeURIComponent(msg);
     $('#loop-copy2').onclick = () => copy(msg);
     $('#loop-done').classList.remove('hidden');
@@ -1839,7 +1886,12 @@ window.HZ_SCENES={};
     $('#loop-reset').onclick = () => loopLoad(LOOP.n, LOOP.mode, LOOP.seed);
     $('#loop-random').onclick = () => loopRandom(LOOP.n);
   }
-  function openLoop() { show('loop'); loopDaily(LOOP.n); }
+  function openLoop() {
+    show('loop');
+    LOOP.challenge = location.pathname.startsWith('/loop') ? loopParseChallenge() : null;
+    if (LOOP.challenge) LOOP.n = LOOP.challenge.n;
+    loopDaily(LOOP.n);
+  }
   bindLoop();
 
   /* ---------- routing ---------- */
