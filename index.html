@@ -317,12 +317,18 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
 .loop-challenge em{font-style:normal;font-size:.8rem;opacity:.85}
 .loop-challenge.hidden{display:none}
 .loop-vs{margin:6px 0 0}
-.group-card{margin:18px auto 0;max-width:340px;padding:12px;border:2px solid var(--ink);border-radius:14px;background:#fff;text-align:left}
+.group-card{margin:18px auto 0;max-width:340px;padding:14px;border:2px solid #7a1f14;border-radius:16px;background:linear-gradient(160deg,#ff8a3d 0%,#e8452c 100%);color:#2a0a0f;text-align:left;box-shadow:0 5px 0 #7a1f14}
+.group-card .page-title{color:#2a0a0f}
+.group-card .muted{color:#2a0a0f;opacity:.85}
+.group-card label{color:#2a0a0f}
+.group-card input{background:#fff6ea;border-color:#7a1f14;color:#2a0a0f}
+.group-card .btn.secondary{background:#fff6ea;color:#2a0a0f;border-color:#7a1f14}
+.group-card .link-btn{color:#2a0a0f}
 .group-card input{width:100%;box-sizing:border-box;margin:4px 0}
 .group-card .btn{margin:4px 0}
 .group-list{list-style:none;padding:0;margin:8px 0 0}
 .group-actions{display:flex;justify-content:center;gap:18px;margin:6px 0}
-.group-row{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #eee}
+.group-row{display:flex;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid rgba(42,10,15,.25);color:#2a0a0f}
 .group-row span{flex:1;font-weight:700}
 .group-row b{font-variant-numeric:tabular-nums}
 .group-row i{font-style:normal;font-size:.8rem;opacity:.7}
@@ -1906,11 +1912,18 @@ window.HZ_SCENES={};
   const setGroup = g => { if (g) localStorage.setItem(GROUP_KEY, JSON.stringify(g)); else localStorage.removeItem(GROUP_KEY); };
   async function groupCall(body) {
     const r = await fetch('/.netlify/functions/group', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(String(r.status));
+    const isJson = (r.headers.get('content-type') || '').includes('application/json');
+    if (r.status === 404 && isJson) throw new Error('notfound');
+    if (!r.ok || !isJson) throw new Error(r.status === 404 && !isJson ? 'missing' : 'server');
     return r.json();
   }
   function groupErr(e) {
-    return { '404': 'That code was not found. Groups are deleted after 30 days with no activity.', '409': 'This group is full (50 people).', '400': 'Check your name and try again.' }[e.message] || 'Could not reach the group. Please try again.';
+    return {
+      notfound: 'That code was not found. Groups are deleted after 30 days with no activity.',
+      missing: 'The friends board is not switched on yet. The group.mjs file still needs to be added on Netlify.',
+      '409': 'This group is full (50 people).',
+      '400': 'Check your name and try again.',
+    }[e.message] || 'Could not reach the friends board. Please try again.';
   }
   function groupMsg(t) { $('#group-msg').textContent = t || ''; }
   function groupRender(board) {
@@ -1940,7 +1953,7 @@ window.HZ_SCENES={};
     const g = getGroup();
     if (LOOP.mode !== 'daily' || !g) return groupRender(null);
     try { const j = await groupCall({ action: 'board', code: g.code }); groupRender(j.board); }
-    catch (e) { if (e.message === '404') { setGroup(null); groupRender(null); } groupMsg(groupErr(e)); }
+    catch (e) { if (e.message === 'notfound') { setGroup(null); groupRender(null); } groupMsg(groupErr(e)); }
   }
   async function groupCreate() {
     const name = $('#group-name').value.trim().slice(0, 20);
