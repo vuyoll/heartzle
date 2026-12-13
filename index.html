@@ -438,8 +438,8 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
         <fieldset class="step-card">
           <legend><span class="num">1</span> Who's it for?</legend>
           <div class="row2">
-            <label>Their name<input id="f-to" maxlength="30" placeholder="e.g. Mom" required></label>
-            <label>Your name<input id="f-from" maxlength="30" placeholder="e.g. Vuyo" required></label>
+            <label>Their name<input id="f-to" maxlength="30" placeholder="e.g. Jane" required></label>
+            <label>Your name<input id="f-from" maxlength="30" placeholder="e.g. John Doe" required></label>
           </div>
           <p class="sign-label">Sign it with</p>
           <div class="chips" id="signoff-chips"></div>
@@ -690,7 +690,7 @@ input:focus,textarea:focus{outline:3px solid var(--sun);outline-offset:1px}
           <p class="page-title center" style="font-size:1.15rem;margin:0 0 4px">Friends board</p>
           <div id="group-join">
             <p class="muted small center">Make a group and share the code, or type a friend's code. Only names and today's times are stored.</p>
-            <label class="small">Your name<input id="group-name" maxlength="20" placeholder="e.g. Vuyo"></label>
+            <label class="small">Your name<input id="group-name" maxlength="20" placeholder="e.g. John Doe"></label>
             <label class="small">Group code (to join)<input id="group-code" maxlength="12" placeholder="e.g. k7m2qa"></label>
             <button type="button" class="btn secondary wide" id="group-create">Create a group</button>
             <button type="button" class="btn secondary wide" id="group-join-btn">Join with code</button>
@@ -1074,7 +1074,7 @@ window.HZ_SCENES={};
   function runDemo() {
     stopDemo();
     const board = $('#demo-board'), words = $('#demo-words');
-    const text = 'Happy birthday, Mom. I love you more than pancakes.'.split(' ');
+    const text = 'Happy birthday, Jane. I love you more than pancakes.'.split(' ');
     board.innerHTML = ''; words.innerHTML = '';
     for (let i = 0; i < 9; i++) {
       const d = document.createElement('div');
